@@ -28,6 +28,9 @@ enum StatusDescription {
 
         switch model.engineState.mode {
         case .calibration(let phase):
+            if model.activity == .onBattery, phase == .chargeToFull || phase == .rechargeToLimit {
+                return "Calibrating · waiting for power adapter"
+            }
             return "Calibrating – phase \(phase.index + 1) of \(CalibrationPhase.allCases.count)"
         case .topUp:
             return model.activity == .onBattery

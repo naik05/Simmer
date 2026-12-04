@@ -35,8 +35,9 @@ enum Format {
     }
 
     static func duration(minutes: Int) -> String {
-        let hours = minutes / 60
-        let rest = minutes % 60
+        let total = max(0, minutes)
+        let hours = total / 60
+        let rest = total % 60
         if hours == 0 { return "\(rest) min" }
         return rest == 0 ? "\(hours) h" : "\(hours) h \(rest) min"
     }

@@ -218,6 +218,105 @@ final class BatteryReaderTests: XCTestCase {
         XCTAssertEqual(try read(properties).timeRemaining, 1)
     }
 
+    func testDirectionalTimePrefersIOPSThenAvgKeys() throws {
+        var properties = appleSilicon
+        properties["AvgTimeToEmpty"] = 210
+        properties["AvgTimeToFull"] = 99
+        properties["TimeRemaining"] = 187
+
+        // Discharging: IOPS timeToEmpty wins over AvgTimeToEmpty and TimeRemaining.
+        let iops = BatteryReader.SystemTimeEstimate(timeToEmpty: 240, timeToFull: 50)
+        let fromIOPS = try XCTUnwrap(BatteryReader.snapshot(from: properties, smcTemperature: nil, systemTime: iops))
+        XCTAssertEqual(fromIOPS.timeToEmpty, 240)
+        XCTAssertNil(fromIOPS.timeToFull)
+        XCTAssertEqual(fromIOPS.timeRemaining, 240)
+
+        // Without IOPS, AvgTimeToEmpty wins over ambiguous TimeRemaining.
+        let fromAvg = try read(properties)
+        XCTAssertEqual(fromAvg.timeToEmpty, 210)
+        XCTAssertNil(fromAvg.timeToFull)
+        XCTAssertEqual(fromAvg.timeRemaining, 210)
+
+        // Charging: timeToFull wins and timeToEmpty is nil.
+        properties["IsCharging"] = true
+        properties["Amperage"] = 2000
+        let chargingIOPS = try XCTUnwrap(BatteryReader.snapshot(from: properties, smcTemperature: nil, systemTime: iops))
+        XCTAssertEqual(chargingIOPS.timeToFull, 50)
+        XCTAssertNil(chargingIOPS.timeToEmpty)
+        XCTAssertEqual(chargingIOPS.timeRemaining, 50)
+
+        let chargingAvg = try read(properties)
+        XCTAssertEqual(chargingAvg.timeToFull, 99)
+        XCTAssertNil(chargingAvg.timeToEmpty)
+    }
+
+    func testTimeRemainingRejectedWhenFullIdleOrDirectionDisagrees() throws {
+        // Fully charged: no remaining time.
+        var full = appleSilicon
+        full["FullyCharged"] = true
+        full["TimeRemaining"] = 30
+        let fullSnap = try read(full)
+        XCTAssertNil(fullSnap.timeToEmpty)
+        XCTAssertNil(fullSnap.timeToFull)
+        XCTAssertNil(fullSnap.timeRemaining)
+
+        // Plugged in and holding at limit (not charging, amperage == 0): ignore stale TimeRemaining.
+        var holding = appleSilicon
+        holding["ExternalConnected"] = true
+        holding["IsCharging"] = false
+        holding["Amperage"] = 0
+        holding["TimeRemaining"] = 180
+        let holdSnap = try read(holding)
+        XCTAssertNil(holdSnap.timeToEmpty)
+        XCTAssertNil(holdSnap.timeRemaining)
+
+        // IsCharging true but negative amperage (draining on weak charger): never report timeToFull.
+        var drainingWhileChargingFlag = appleSilicon
+        drainingWhileChargingFlag["IsCharging"] = true
+        drainingWhileChargingFlag["Amperage"] = -800
+        drainingWhileChargingFlag["AvgTimeToFull"] = 45
+        let weakSnap = try read(drainingWhileChargingFlag)
+        XCTAssertNil(weakSnap.timeToFull)
+        XCTAssertNil(weakSnap.timeRemaining)
+    }
+
+    func testTimeRemainingRejectsImplausiblyLargeValues() throws {
+        var discharging = appleSilicon
+        discharging["TimeRemaining"] = BatteryReader.maxTimeToEmptyMinutes + 1
+        XCTAssertNil(try read(discharging).timeToEmpty)
+
+        var charging = appleSilicon
+        charging["IsCharging"] = true
+        charging["Amperage"] = 2000
+        charging["TimeRemaining"] = BatteryReader.maxTimeToFullMinutes + 1
+        XCTAssertNil(try read(charging).timeToFull)
+    }
+
+    func testCurrentCapacityFallsBackToNestedBatteryData() throws {
+        var properties = appleSilicon
+        properties["AppleRawCurrentCapacity"] = nil
+        properties["BatteryData"] = [
+            "DesignCapacity": 6249,
+            "AppleRawMaxCapacity": 6309,
+            "AppleRawCurrentCapacity": 4823,
+        ]
+        let snapshot = try read(properties)
+        XCTAssertEqual(snapshot.currentCapacity, 4823)
+    }
+
+    func testRegistryTemperatureRejectsZeroAndImplausibleValues() throws {
+        var properties = appleSilicon
+        properties["Temperature"] = 0
+        XCTAssertNil(try read(properties).temperatureC)
+
+        properties["Temperature"] = 15_000
+        XCTAssertNil(try read(properties).temperatureC)
+
+        properties["Temperature"] = nil
+        properties["BatteryData"] = ["Temperature": 2650]
+        XCTAssertEqual(try read(properties).temperatureC, 26.5)
+    }
+
     func testSnapshotCodableRoundTrip() throws {
         let snapshot = try read(appleSilicon, smcTemperature: 31.5)
         let decoded = try JSONDecoder().decode(BatterySnapshot.self, from: JSONEncoder().encode(snapshot))
