@@ -76,7 +76,8 @@ final class BatterySnapshotTests: XCTestCase {
             cycleCount: 142,
             designCapacity: 6000,
             maxCapacity: 5700,
-            timeRemaining: 45
+            timeRemaining: 45,
+            currentCapacity: 4275
         )
         let summary = full.debugSummary
         XCTAssertTrue(summary.contains("charge:        75 %"))
@@ -90,6 +91,8 @@ final class BatterySnapshotTests: XCTestCase {
         XCTAssertTrue(summary.contains("cycles:        142"))
         XCTAssertTrue(summary.contains("5700 / 6000 mAh"))
         XCTAssertTrue(summary.contains("95 %"))
+        XCTAssertTrue(summary.contains("current 4275 mAh"))
+        XCTAssertTrue(summary.contains("45 min until full"))
 
         // With nil values, formatting uses "n/a"
         let minimal = BatterySnapshot(
@@ -107,6 +110,7 @@ final class BatterySnapshotTests: XCTestCase {
         XCTAssertTrue(minSummary.contains("temperature:   n/a"))
         XCTAssertTrue(minSummary.contains("adapter:       n/a, n/a"))
         XCTAssertTrue(minSummary.contains("health n/a"))
+        XCTAssertTrue(minSummary.contains("time:          n/a"))
     }
 
     func testCodableRoundTrip() throws {

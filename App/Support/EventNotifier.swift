@@ -22,15 +22,26 @@ final class EventNotifier {
         // Notifications should name the limit in effect, which a situation rule may set.
         var settings = model.settings
         settings.engine.limit = model.effectiveLimit
-        let message = Self.message(for: event, settings: settings)
+        let message = Self.message(
+            for: event,
+            settings: settings,
+            holdsByDischarging: model.capabilities.holdsByDischarging
+        )
         Task { await NotificationPoster.post(title: message.title, body: message.body) }
     }
 
-    static func message(for event: EngineEvent, settings: SimmerSettings) -> (title: String, body: String) {
+    static func message(
+        for event: EngineEvent,
+        settings: SimmerSettings,
+        holdsByDischarging: Bool = false
+    ) -> (title: String, body: String) {
         let limit = Format.percent(settings.engine.effectiveLimit)
         switch event {
         case .limitReached(let percent):
-            return ("Charge limit reached", "The battery is at \(Format.percent(percent)). Your Mac now runs on the adapter.")
+            let detail = holdsByDischarging
+                ? "Charging is paused until the battery drops to \(Format.percent(settings.engine.resumeLevel))."
+                : "Your Mac now runs on the adapter."
+            return ("Charge limit reached", "The battery is at \(Format.percent(percent)). \(detail)")
         case .topUpFinished:
             return ("Top Up finished", "The battery is full. Simmer returns to your \(limit) limit.")
         case .dischargeFinished:

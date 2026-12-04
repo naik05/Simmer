@@ -40,6 +40,8 @@ public final class SimmerModel {
     }
 
     public private(set) var snapshot: BatterySnapshot?
+    /// Exponentially smoothed battery current (A) used for stable target time estimates.
+    public private(set) var smoothedAmperage: Double?
     public private(set) var engineState: EngineState
     public private(set) var activity = ChargeActivity.unmanaged
     public private(set) var connection = HelperConnection.connecting
@@ -89,6 +91,22 @@ public final class SimmerModel {
         return config
     }
 
+    /// Remaining time estimate for the current battery state and active control mode.
+    public var remainingTime: RemainingTimeEstimate? {
+        guard let snapshot else { return nil }
+        return RemainingTimeEstimate.resolve(
+            snapshot: snapshot,
+            activity: activity,
+            engineState: engineState,
+            config: effectiveEngineConfig,
+            capabilities: capabilities,
+            connectionIsUsable: connection.isUsable,
+            pendingSystemTarget: pendingSystemTarget,
+            smoothedAmperage: smoothedAmperage,
+            now: lastTickAt ?? Date()
+        )
+    }
+
     /// `true` when the installed helper is a different version than this app expects.
     public var helperNeedsUpdate: Bool {
         if case .connected(let version) = connection { return version != HelperCore.version }
@@ -133,6 +151,8 @@ public final class SimmerModel {
     @ObservationIgnored private var lastConfiguredPolicy: FailSafePolicy?
     @ObservationIgnored private var lastSystemLimitRead = Date.distantPast
     @ObservationIgnored private var lastScheduleCheck = Date()
+    @ObservationIgnored private var lastTickAt: Date?
+    @ObservationIgnored private var currentSmoother = CurrentSmoother()
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
 
     public init(
@@ -288,9 +308,13 @@ public final class SimmerModel {
         }
         guard let snapshot else {
             activity = .unmanaged
+            currentSmoother.reset()
+            smoothedAmperage = nil
             return
         }
 
+        lastTickAt = now
+        smoothedAmperage = currentSmoother.update(from: snapshot)
         updateSituation(from: snapshot)
         runSchedules(now: now)
         let limitInEffect = settings.isLimiterEnabled ? effectiveLimit : nil
@@ -393,7 +417,12 @@ public final class SimmerModel {
     }
 
     private func mutateEngine(_ body: (inout ChargeEngine) -> Void) {
+        let previousMode = engine.state.mode
         body(&engine)
+        if engine.state.mode != previousMode {
+            currentSmoother.reset()
+            smoothedAmperage = snapshot?.amperage
+        }
         publishEngineState()
         refresh()
     }
@@ -464,6 +493,8 @@ public final class SimmerModel {
     private func systemDidWake() {
         isSleeping = false
         appliedCommand = nil
+        currentSmoother.reset()
+        smoothedAmperage = nil
         lastScheduleCheck = max(lastScheduleCheck, Date().addingTimeInterval(-15 * 60))
         refresh()
     }

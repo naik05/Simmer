@@ -62,7 +62,7 @@ struct LimitCard: View {
                             .font(.callout)
                         Text(engine.sailingBuffer == 0
                             ? "Off – recharges right below the limit"
-                            : "Resumes at \(Format.percent(engine.resumeLevel))")
+                            : "Resumes at \(Format.percent(model.effectiveEngineConfig.resumeLevel))")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .monospacedDigit()

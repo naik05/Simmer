@@ -37,7 +37,7 @@ struct HeaderView: View {
                     Text(StatusDescription.text(for: model))
                         .fixedSize(horizontal: false, vertical: true)
                 } icon: {
-                    Image(systemName: model.connection.isUsable ? model.activity.symbolName : "powerplug")
+                    Image(systemName: statusSymbolName)
                         .foregroundStyle(gaugeTint)
                         .frame(width: 14)
                 }
@@ -60,42 +60,29 @@ struct HeaderView: View {
         model.connection.isUsable ? model.activity.tint : Color.secondary
     }
 
+    private var statusSymbolName: String {
+        if model.connection.isUsable { return model.activity.symbolName }
+        guard let snapshot = model.snapshot else { return "powerplug" }
+        if snapshot.isCharging { return "bolt.fill" }
+        return snapshot.isPluggedIn ? "powerplug" : "battery.50percent"
+    }
+
     private var remainingText: String? {
-        guard let snapshot = model.snapshot, model.connection.isUsable || model.activity == .onBattery else {
-            return nil
+        guard let estimate = model.remainingTime else { return nil }
+        switch estimate {
+        case .untilEmpty(let minutes, let approximate):
+            return approximate
+                ? "About \(Format.duration(minutes: minutes)) remaining"
+                : "\(Format.duration(minutes: minutes)) remaining"
+        case .untilFull(let minutes, let approximate):
+            return approximate
+                ? "About \(Format.duration(minutes: minutes)) until full"
+                : "\(Format.duration(minutes: minutes)) until full"
+        case .untilTarget(let minutes, let target):
+            return "About \(Format.duration(minutes: minutes)) until \(Format.percent(target))"
+        case .restRemaining(let minutes):
+            return "\(Format.duration(minutes: minutes)) left in rest"
         }
-        let config = model.effectiveEngineConfig
-        let system = snapshot.timeRemaining.flatMap { $0 > 0 ? $0 : nil }
-        switch model.activity {
-        case .charging:
-            // macOS only estimates "until full"; while a limit applies, estimate to the limit.
-            let target = chargeTarget(config)
-            if target >= 100 { return system.map { "\(Format.duration(minutes: $0)) until full" } }
-            return snapshot.minutes(toReach: target).map {
-                "About \(Format.duration(minutes: $0)) until \(Format.percent(target))"
-            }
-        case .discharging:
-            let target = dischargeTarget(config)
-            return snapshot.minutes(toReach: target).map {
-                "About \(Format.duration(minutes: $0)) until \(Format.percent(target))"
-            }
-        case .onBattery:
-            return system.map { "\(Format.duration(minutes: $0)) remaining" }
-        default:
-            return nil
-        }
-    }
-
-    private func chargeTarget(_ config: EngineConfig) -> Int {
-        switch model.engineState.mode {
-        case .topUp, .calibration(.chargeToFull): 100
-        default: config.effectiveLimit
-        }
-    }
-
-    private func dischargeTarget(_ config: EngineConfig) -> Int {
-        if case .calibration = model.engineState.mode { return config.calibrationLowPercent }
-        return config.effectiveLimit
     }
 }
 

@@ -23,7 +23,7 @@ struct CalibrationCard: View {
                     ForEach(CalibrationPhase.allCases, id: \.self) { item in
                         PhaseRow(
                             number: item.index + 1,
-                            title: item.title(config: model.settings.engine),
+                            title: item.title(config: model.effectiveEngineConfig),
                             state: item.index < phase.index ? .done : (item == phase ? .current : .upcoming)
                         )
                     }
